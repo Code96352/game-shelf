@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>あそび箱</title>
+<meta name="claude:search" content="スマホとPCで遊べる小さなゲーム集。落ちてくる積み木を横一列にそろえる落ち物パズルと、同じ絵を探す神経衰弱が入っています。">
+<style>
+:root{color-scheme:light;--bg:#e8f0ee;--ink:#17333a;--panel:#fff;--well:#17333a;--accent:#2f5fd0}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#102429;--ink:#e8f0ee;--panel:#1b363d;--well:#081518;--accent:#8fb0ff}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#102429;--ink:#e8f0ee;--panel:#1b363d;--well:#081518;--accent:#8fb0ff}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Maru Gothic ProN","BIZ UDPGothic",sans-serif;text-align:center}
+main{max-width:420px;margin:auto;padding:16px}
+h1,h2{margin:4px 0 12px}
+button{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--ink);border-radius:10px;box-shadow:0 3px 0 var(--ink);padding:10px 14px;cursor:pointer;touch-action:manipulation;user-select:none}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.menu button{display:block;width:100%;margin:0 0 14px;padding:20px;text-align:left;font-size:1.2rem}
+.menu small{display:block;font-size:.85rem}
+canvas{display:block;margin:8px auto;background:var(--well);border-radius:8px;height:min(56vh,560px);max-width:100%;aspect-ratio:9/16}
+.pad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.cards button{aspect-ratio:1;font-size:2rem;padding:0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<section id="menu" class="menu">
+  <h1>あそび箱</h1>
+  <button data-go="drop">つみきドロップ<small>積み木を横一列にそろえて消す</small></button>
+  <button data-go="pair">絵合わせ<small>同じ絵のカードを探す</small></button>
+</section>
+<section id="drop" hidden>
+  <button data-go="menu">ゲーム一覧へ戻る</button>
+  <p id="info" aria-live="polite"></p>
+  <canvas id="cv" width="270" height="480"></canvas>
+  <div class="pad">
+    <button id="l" aria-label="左へ">◀</button><button id="t" aria-label="回転">⟳</button><button id="d" aria-label="下へ">▼</button><button id="r" aria-label="右へ">▶</button>
+  </div>
+  <p><button id="again">最初から</button></p>
+</section>
+<section id="pair" hidden>
+  <button data-go="menu">ゲーム一覧へ戻る</button>
+  <p id="pinfo" aria-live="polite"></p>
+  <div class="cards" id="cards"></div>
+  <p><button id="shuffle">最初から</button></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let screen='menu';
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{
+  screen=b.dataset.go;
+  ['menu','drop','pair'].forEach(s=>$(s).hidden=s!==screen);
+  if(screen==='drop')reset();
+  if(screen==='pair')deal();
+});
+
+/* つみきドロップ */
+const W=9,H=16,S=30,ctx=$('cv').getContext('2d');
+const SHAPES=[[[1,1]],[[1,1,1]],[[1,0],[1,1]],[[1,1],[1,1]],[[1,0,1],[1,1,1]],[[0,1,0],[1,1,1]]];
+const COLORS=['#f6c945','#59c3a6','#f27ca2','#7aa7ff','#b694e8','#ff9f5a'];
+let board,piece,score,over,best=0;
+try{best=+localStorage.getItem('best')||0}catch(e){}
+function spawn(){
+  const i=Math.random()*SHAPES.length|0;
+  piece={m:SHAPES[i],c:COLORS[i],x:3,y:0};
+  if(hit(piece.m,piece.x,piece.y))over=true;
+}
+function hit(m,x,y){
+  return m.some((row,j)=>row.some((v,i)=>v&&(x+i<0||x+i>=W||y+j>=H||board[y+j][x+i])));
+}
+function reset(){board=Array.from({length:H},()=>Array(W).fill(0));score=0;over=false;spawn();draw()}
+function move(dx){if(!over&&!hit(piece.m,piece.x+dx,piece.y))piece.x+=dx;draw()}
+function turn(){
+  const m=piece.m[0].map((_,i)=>piece.m.map(r=>r[i]).reverse());
+  for(const k of [0,-1,1,-2])if(!over&&!hit(m,piece.x+k,piece.y)){piece.m=m;piece.x+=k;break}
+  draw();
+}
+function down(){
+  if(over)return;
+  if(!hit(piece.m,piece.x,piece.y+1))piece.y++;
+  else{
+    piece.m.forEach((r,j)=>r.forEach((v,i)=>{if(v)board[piece.y+j][piece.x+i]=piece.c}));
+    const rest=board.filter(r=>r.some(v=>!v)),n=H-rest.length;
+    while(rest.length<H)rest.unshift(Array(W).fill(0));
+    board=rest;score+=n*n*100;
+    if(score>best){best=score;try{localStorage.setItem('best',best)}catch(e){}}
+    spawn();
+  }
+  draw();
+}
+function cell(x,y,c){ctx.fillStyle=c;ctx.beginPath();ctx.rect(x*S+1,y*S+1,S-2,S-2);ctx.fill()}
+function draw(){
+  ctx.clearRect(0,0,W*S,H*S);
+  board.forEach((r,y)=>r.forEach((c,x)=>c&&cell(x,y,c)));
+  piece.m.forEach((r,j)=>r.forEach((v,i)=>v&&cell(piece.x+i,piece.y+j,piece.c)));
+  $('info').textContent=(over?'ゲームオーバー　':'')+'得点 '+score+'　最高 '+best;
+}
+setInterval(()=>{if(screen==='drop'&&!document.hidden)down()},650);
+$('l').onclick=()=>move(-1);$('r').onclick=()=>move(1);$('t').onclick=turn;$('d').onclick=down;$('again').onclick=reset;
+addEventListener('keydown',e=>{
+  if(screen!=='drop')return;
+  const f={ArrowLeft:()=>move(-1),ArrowRight:()=>move(1),ArrowUp:turn,ArrowDown:down}[e.key];
+  if(f){e.preventDefault();f()}
+});
+
+/* 絵合わせ */
+let open=[],moves=0,found=0,round=0;
+function deal(){
+  const list=['🍎','🐟','🌙','⭐','🍀','🎈','🐢','🍩'].flatMap(x=>[x,x]);
+  for(let i=list.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[list[i],list[j]]=[list[j],list[i]]}
+  open=[];moves=0;found=0;const now=++round;
+  $('cards').innerHTML='';$('pinfo').textContent='2枚めくってください';
+  list.forEach(face=>{
+    const b=document.createElement('button');
+    b.textContent='？';
+    b.onclick=()=>{
+      if(open.length===2||b.textContent!=='？')return;
+      b.textContent=face;open.push(b);
+      if(open.length<2)return;
+      moves++;
+      if(open[0].textContent===open[1].textContent){found++;open=[]}
+      else setTimeout(()=>{if(now!==round)return;open.forEach(c=>c.textContent='？');open=[]},800);
+      $('pinfo').textContent=found===8?'全部そろいました。'+moves+'回でクリア':'めくった回数 '+moves;
+    };
+    $('cards').append(b);
+  });
+}
+</script>
+</body>
+</html>
